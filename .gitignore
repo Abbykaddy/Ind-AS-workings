@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.db
+.pytest_cache/
+dist/
+build/
+*.spec
+*.mcpb
+.env
+.venv/
+.buildenv/
+build_exe.log
