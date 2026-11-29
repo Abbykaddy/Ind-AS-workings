@@ -26,7 +26,7 @@ PAGES (left sidebar):
    "Year-end roll-forward": date picker, optional entity filter, calls GET /leases/rollforward/{date} and shows the result table with totals.
 2. Quick calculators (do not save anything): "Lease" (POST /leases/calculate with the same lease fields), "ECL" (POST /ecl/calculate with
    {buckets:[{bucket, gross, rate_pct}], fli_pct, opening_provision}; editable bucket table), "Deposit" (POST /deposit/calculate with
-   {amount, years, market_rate}). Show every returned number in tables, with Indian number grouping (12,34,567.89).
+   {amount, years, market_rate_pct}). Show every returned number in tables, with Indian number grouping (12,34,567.89).
 3. Investments: table of holdings (GET /holdings), form to add a holding
    (POST /holdings: entity, symbol, qty, avg_cost, category FVTPL or FVOCI), file upload of a bhav copy CSV with a date picker
    (POST /prices/bhav?price_date=YYYY-MM-DD, multipart field "file"), and a valuation date picker calling GET /valuation/{date}

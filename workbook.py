@@ -4,6 +4,7 @@ formula cannot (modifications, partial terminations), the engine's figures are w
 everything built on them is still a formula."""
 import io, re
 from datetime import datetime, date
+import engine
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter as L_
@@ -205,7 +206,14 @@ def lease_workbook(inputs, results, ye, exempt=None, prepared_by=""):
         _put(rf, f"D{r}", f"={flow('F')}", NUM); _put(rf, f"E{r}", f"=-{flow('G')}", NUM)
         _put(rf, f"F{r}", f"={flow('E')}", NUM); _put(rf, f"G{r}", f"={flow('C')}", NUM)
         _put(rf, f"H{r}", f"={at('H','Q')}", NUM)
-        _put(rf, f"I{r}", f"=H{r}-J{r}", NUM); _put(rf, f"J{r}", f"={at('H','R')}", NUM)
+        known = engine._rows_known_at(res, ye)
+        if known is not res["rows"]:     # a modification or termination takes effect after the year-end: use the terms known at year-end
+            y2 = date(ye.year + 1, ye.month, ye.day)
+            _put(rf, f"J{r}", engine._close_at(known, y2), NUM, True)
+            notes.append(f"{L['name']}: a modification or termination takes effect after the year-end, so its non-current liability (column J) is a blue input from the calculation engine on the terms known at the year-end. Re-run it if you change the year-end in B2.")
+        else:
+            _put(rf, f"J{r}", f"={at('H','R')}", NUM)
+        _put(rf, f"I{r}", f"=H{r}-J{r}", NUM)
         _put(rf, f"K{r}", f"={flow('I')}", NUM); _put(rf, f"L{r}", f"={at('K','Q')}", NUM)
         _put(rf, f"M{r}", f"={flow('M')}", NUM)
         _put(rf, f"N{r}", f"=ROUND(B{r}+C{r}+D{r}+E{r}+F{r}-G{r}-H{r},2)", NUM)

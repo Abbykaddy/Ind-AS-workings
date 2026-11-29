@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ind AS Workings</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%230f766e%27/%3E%3C/svg%3E">
+<style>
+:root{--teal:#0f766e;--teal-d:#115e59;--teal-l:#e6f4f2;--ink:#1f2937;--mute:#6b7280;--line:#e5e7eb;--bad:#b91c1c;--bad-l:#fef2f2;--ok:#166534;--ok-l:#f0fdf4}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff}
+#banner{background:var(--bad);color:#fff;padding:8px 16px;font-weight:600}
+.layout{display:flex;min-height:calc(100vh - 60px)}
+nav{width:200px;flex:none;border-right:1px solid var(--line);padding:16px 10px;background:#fafafa}
+nav h1{font-size:16px;margin:0 8px 14px;color:var(--teal-d)}
+nav a{display:block;padding:8px 10px;border-radius:6px;color:var(--ink);text-decoration:none;margin-bottom:2px}
+nav a:hover{background:var(--teal-l)}
+nav a.on{background:var(--teal);color:#fff}
+main{flex:1;min-width:0;padding:20px 24px}
+h2{margin:0 0 4px;font-size:20px}
+h3{margin:22px 0 8px;font-size:15px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px 12px}
+label{display:block;font-size:12px;color:var(--mute)}
+input,select{width:100%;margin-top:3px;padding:7px 8px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:2px solid var(--teal);outline-offset:-1px}
+button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--teal);background:var(--teal);color:#fff;cursor:pointer}
+button:hover{background:var(--teal-d)}
+button.ghost{background:#fff;color:var(--teal-d)}
+button.ghost:hover{background:var(--teal-l)}
+button.danger{background:#fff;color:var(--bad);border-color:var(--bad)}
+button.danger:hover{background:var(--bad-l)}
+button:disabled{opacity:.55;cursor:wait}
+.row{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-top:10px}
+.tscroll{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:#f3f4f6;font-size:12px;color:#374151;z-index:1}
+td.num,th.num{text-align:right}
+tr:last-child td{border-bottom:0}
+.empty{color:var(--mute);padding:14px}
+.stats{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:160px}
+.stat b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--mute)}
+.msg{padding:10px 12px;border-radius:6px;margin:10px 0}
+.msg.ok{background:var(--ok-l);color:var(--ok)}
+.msg.bad{background:var(--bad-l);color:var(--bad)}
+.msg.warn{background:#fffbeb;color:#92400e}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--teal-d)}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:50;max-width:min(420px,90vw)}
+.toast{padding:10px 14px;border-radius:6px;color:#fff;background:#374151;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.toast.bad{background:var(--bad)}.toast.ok{background:var(--ok)}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:60}
+#modal[hidden]{display:none}
+#modal .box{background:#fff;border-radius:8px;padding:18px;max-width:420px;width:90%}
+footer{border-top:1px solid var(--line);padding:12px 24px;color:var(--mute);font-size:12px}
+.skel{height:14px;margin:10px 0;border-radius:4px;background:linear-gradient(90deg,#eee,#f7f7f7,#eee);background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media(max-width:760px){.layout{flex-direction:column}nav{width:auto;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px}nav h1{display:none}nav a{white-space:nowrap}main{padding:14px}}
+</style>
+</head>
+<body>
+<div id="banner" hidden></div>
+<div class="layout">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<footer>Figures are calculated by the Ind AS Workings API. Review and approval by a qualified accountant is required.</footer>
+<div id="toasts"></div>
+<div id="modal" hidden><div class="box"><p id="modal-text"></p><div class="row" style="justify-content:flex-end"><button class="ghost" id="modal-no">Cancel</button><button class="danger" id="modal-yes">Delete</button></div></div></div>
+
+<script>
+"use strict";
+/* All figures come from the API. This page only collects inputs and displays results. */
+const $ = (s, r = document) => r.querySelector(s);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+function h(tag, attrs, ...kids) {           // safe DOM builder: text is never parsed as HTML
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, "");
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return n;
+}
+const cfg = () => ({
+  base: (store.get("indas_base") || location.origin).replace(/\/+$/, ""),
+  key: store.get("indas_key") || "",
+  user: store.get("indas_user") || ""
+});
+
+/* ---------- formatting ---------- */
+const nf2 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfp = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 });
+function fmt(v, t) {
+  if (v === null || v === undefined || v === "") return "";
+  if (t === "n") { const x = Number(v); return nf2.format(Math.abs(x) < 0.005 ? 0 : x); }
+  if (t === "p") return nfp.format(Number(v)) + "%";
+  if (t === "i") return String(v);
+  return String(v);
+}
+
+/* ---------- API ---------- */
+function describeError(status, body) {
+  let d = body && body.detail;
+  if (Array.isArray(d)) d = d.map(e => (e.loc ? e.loc.filter(x => x !== "body").join(".") + ": " : "") + e.msg).join("; ");
+  if (!d) d = "Request failed (HTTP " + status + ")";
+  if (status === 401) d += ". Open Settings and check the API key.";
+  return d;
+}
+async function api(method, path, body, form) {
+  const c = cfg();
+  const headers = { "X-API-Key": c.key };
+  if (c.user) headers["X-User"] = c.user.replace(/[^\x20-\x7E]/g, "?");
+  let payload;
+  if (form) payload = form;
+  else if (body !== undefined) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
+  let r;
+  try { r = await fetch(c.base + path, { method, headers, body: payload }); }
+  catch (e) { const err = new Error("Cannot reach the API at " + c.base + ". If the free server was asleep, wait a minute and retry."); err.status = 0; throw err; }
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) { const err = new Error(describeError(r.status, data)); err.status = r.status; throw err; }
+  return data;
+}
+const q = o => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== "" && v != null) p.set(k, v); const s = p.toString(); return s ? "?" + s : ""; };
+
+/* ---------- UI helpers ---------- */
+function toast(msg, kind) {
+  const t = h("div", { class: "toast " + (kind || "") }, msg);
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), kind === "bad" ? 9000 : 4000);
+}
+function confirmBox(text, yesLabel) {
+  return new Promise(res => {
+    $("#modal-text").textContent = text;
+    $("#modal-yes").textContent = yesLabel || "Delete";
+    const m = $("#modal"); m.hidden = false;
+    const done = v => { m.hidden = true; $("#modal-yes").onclick = $("#modal-no").onclick = null; res(v); };
+    $("#modal-yes").onclick = () => done(true);
+    $("#modal-no").onclick = () => done(false);
+  });
+}
+function table(cols, rows, actions) {
+  if (!rows || !rows.length) return h("div", { class: "empty" }, "Nothing to show yet.");
+  const head = h("tr", {}, cols.map(c => h("th", { class: c.t === "n" || c.t === "p" || c.t === "i" ? "num" : "" }, c.l)), actions ? h("th", {}, "") : null);
+  const body = rows.map(r => h("tr", {},
+    cols.map(c => h("td", { class: c.t === "n" || c.t === "p" || c.t === "i" ? "num" : "" }, fmt(r[c.k], c.t))),
+    actions ? h("td", {}, actions(r)) : null));
+  return h("div", { class: "tscroll" }, h("table", {}, h("thead", {}, head), h("tbody", {}, body)));
+}
+function stats(items) {
+  return h("div", { class: "stats" }, items.filter(i => i[1] !== undefined && i[1] !== null).map(([l, v, t]) =>
+    h("div", { class: "stat" }, h("b", {}, fmt(v, t || "n")), h("span", {}, l))));
+}
+function field(label, name, o) {
+  o = o || {};
+  const attrs = { name, type: o.type || "text", step: o.step, required: !!o.req, placeholder: o.ph, min: o.min, autocomplete: o.type === "password" ? "off" : null };
+  let input;
+  if (o.options) input = h("select", { name }, o.options.map(([v, t]) => h("option", { value: v, selected: v === o.value }, t)));
+  else { input = h("input", attrs); if (o.value !== undefined) input.setAttribute("value", o.value); }
+  return h("label", {}, label, input);
+}
+async function run(btn, fn) {
+  btn.disabled = true;
+  try { await fn(); } catch (e) { toast(e.message, "bad"); } finally { btn.disabled = false; }
+}
+const skeleton = () => h("div", {}, h("div", { class: "skel" }), h("div", { class: "skel" }), h("div", { class: "skel" }));
+function fyEnd() { const d = new Date(); const y = d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear(); return y + "-03-31"; }
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+/* ---------- lease form ---------- */
+function leaseFields(prefix) {
+  const t = field("Entity", "entity", { value: "default" });
+  return [
+    t, field("Lease name", "name", { req: true }),
+    field("Start date", "start", { type: "date", req: true }),
+    field("Term (months)", "term", { type: "number", min: 1, req: true }),
+    field("Payment per month", "pay", { type: "number", step: "any", req: true }),
+    field("Escalation % per year", "esc", { type: "number", step: "any", value: "0" }),
+    field("IBR % p.a.", "ibr", { type: "number", step: "any", req: true }),
+    field("Payment timing", "timing", { options: [["r", "In arrears (end of month)"], ["a", "In advance (start of month)"]], value: "r" })
+  ];
+}
+function leaseOptional() {
+  return h("div", {},
+    h("details", {}, h("summary", {}, "Modification (optional)"),
+      h("div", { class: "grid" },
+        field("Modification month no.", "mod_month", { type: "number", min: 1 }),
+        field("New payment", "new_pay", { type: "number", step: "any" }),
+        field("Extension (months)", "ext", { type: "number" }),
+        field("New IBR %", "new_ibr", { type: "number", step: "any" }))),
+    h("details", {}, h("summary", {}, "Termination (optional)"),
+      h("div", { class: "grid" },
+        field("Termination month no.", "term_month", { type: "number", min: 1 }),
+        field("Type", "term_type", { options: [["f", "Full"], ["p", "Partial"]], value: "f" }),
+        field("Scope % (partial)", "scope", { type: "number", step: "any" }),
+        field("Termination payment", "term_pay", { type: "number", step: "any" }))));
+}
+function leasePayload(form) {
+  const v = Object.fromEntries(new FormData(form));
+  const num = k => (v[k] === "" || v[k] == null ? null : Number(v[k]));
+  return {
+    entity: v.entity || "default", name: v.name, start: v.start, term: Number(v.term), pay: Number(v.pay),
+    esc: Number(v.esc || 0), ibr: Number(v.ibr), timing: v.timing || "r",
+    mod_month: num("mod_month"), new_pay: num("new_pay"), ext: num("ext"), new_ibr: num("new_ibr"),
+    term_month: num("term_month"), term_type: v.term_type || "f", scope: num("scope"), term_pay: num("term_pay")
+  };
+}
+const SCHED_COLS = [
+  { k: "d", l: "Date" }, { k: "op", l: "Opening liability", t: "n" }, { k: "i", l: "Interest", t: "n" }, { k: "p", l: "Payment", t: "n" },
+  { k: "cl", l: "Closing liability", t: "n" }, { k: "dep", l: "ROU depreciation", t: "n" }, { k: "rcv", l: "ROU carrying amount", t: "n" },
+  { k: "adj", l: "Modification", t: "n" }, { k: "tm", l: "Termination", t: "n" }, { k: "rt", l: "ROU on termination", t: "n" },
+  { k: "gl", l: "Gain / (loss)", t: "n" }, { k: "tp", l: "Termination payment", t: "n" }
+];
+function scheduleView(res) {
+  return h("div", {}, h("h3", {}, "Schedule: " + res.name),
+    stats([["Initial lease liability", res.init], ["Modification remeasurement", res.mod]]),
+    table(SCHED_COLS, res.rows));
+}
+
+/* ---------- pages ---------- */
+const pages = {};
+
+pages.leases = function (root) {
+  root.append(h("h2", {}, "Leases"), h("p", { class: "sub" }, "Ind AS 116 lease liability and right-of-use asset, calculated by the API."));
+  const list = h("div", {}), detail = h("div", {}), rf = h("div", {});
+  const filter = h("input", { placeholder: "All entities" });
+  async function load() {
+    list.replaceChildren(skeleton());
+    try {
+      const rows = await api("GET", "/leases" + q({ entity: filter.value.trim() }));
+      list.replaceChildren(table(
+        [{ k: "id", l: "ID", t: "i" }, { k: "entity", l: "Entity" }, { k: "name", l: "Lease" }, { k: "start", l: "Start" }, { k: "term", l: "Term (months)", t: "i" },
+         { k: "pay", l: "Payment / month", t: "n" }, { k: "esc", l: "Escalation", t: "p" }, { k: "ibr", l: "IBR", t: "p" }],
+        rows, r => h("span", { class: "row", style: "margin:0;flex-wrap:nowrap" },
+          h("button", { class: "ghost", onclick: async e => run(e.target, async () => detail.replaceChildren(scheduleView(await api("GET", "/leases/" + r.id + "/schedule")))) }, "Schedule"),
+          h("button", { class: "danger", onclick: async e => {
+            if (!(await confirmBox("Delete lease " + r.id + " (" + r.name + ")? This cannot be undone.", "Delete"))) return;
+            run(e.target, async () => { await api("DELETE", "/leases/" + r.id); toast("Lease " + r.id + " deleted", "ok"); detail.replaceChildren(); load(); });
+          } }, "Delete"))));
+    } catch (e) { list.replaceChildren(h("div", { class: "msg bad" }, e.message)); }
+  }
+  root.append(h("div", { class: "card" }, h("div", { class: "row", style: "margin-top:0" }, h("label", { style: "min-width:200px" }, "Entity filter", filter), h("button", { class: "ghost", onclick: load }, "Refresh")), list), detail);
+
+  const addForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Add a lease"), h("div", { class: "grid" }, leaseFields()), leaseOptional(),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Save lease"), h("span", { class: "sub", style: "margin:0" }, "Needs a preparer or admin key.")));
+  addForm.addEventListener("submit", e => { e.preventDefault(); run(addForm.querySelector("button"), async () => {
+    const r = await api("POST", "/leases", leasePayload(addForm)); toast("Lease saved (id " + r.id + ")", "ok"); addForm.reset(); load(); }); });
+  root.append(addForm);
+
+  const rfForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Year-end roll-forward"),
+    h("div", { class: "grid" }, field("Year-end date", "ye", { type: "date", value: fyEnd(), req: true }), field("Entity (optional)", "entity")),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Run roll-forward")), rf);
+  rfForm.addEventListener("submit", e => { e.preventDefault(); run(rfForm.querySelector("button"), async () => {
+    const v = Object.fromEntries(new FormData(rfForm));
+    const res = await api("GET", "/leases/rollforward/" + v.ye + q({ entity: v.entity }));
+    rf.replaceChildren(table([
+      { k: "lease", l: "Lease" }, { k: "opening", l: "Opening liability", t: "n" }, { k: "additions", l: "Additions", t: "n" }, { k: "modification", l: "Modification", t: "n" },
+      { k: "termination", l: "Termination", t: "n" }, { k: "interest", l: "Interest", t: "n" }, { k: "payments", l: "Payments", t: "n" }, { k: "closing", l: "Closing liability", t: "n" },
+      { k: "current", l: "Current", t: "n" }, { k: "non_current", l: "Non-current", t: "n" }, { k: "rou_depreciation", l: "ROU depreciation", t: "n" }, { k: "rou_closing", l: "ROU closing", t: "n" },
+      { k: "termination_gain_loss", l: "Termination gain / (loss)", t: "n" }, { k: "termination_payment", l: "Termination payment", t: "n" }, { k: "check", l: "Check (should be 0)", t: "n" }], res.rows)); }); });
+  root.append(rfForm);
+  load();
+};
+
+pages.calculators = function (root) {
+  root.append(h("h2", {}, "Quick calculators"), h("p", { class: "sub" }, "Nothing is saved to the database. Each calculation is recorded in the audit log."));
+
+  const lOut = h("div", {});
+  const lForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Lease (Ind AS 116)"), h("div", { class: "grid" }, leaseFields()), leaseOptional(), h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), lOut);
+  lForm.addEventListener("submit", e => { e.preventDefault(); run(lForm.querySelector("button"), async () => lOut.replaceChildren(scheduleView(await api("POST", "/leases/calculate", leasePayload(lForm))))); });
+
+  const buckets = h("tbody", {});
+  function bucketRow(b, g, r) {
+    const tr = h("tr", {}, h("td", {}, h("input", { class: "b-name", value: b || "" })), h("td", {}, h("input", { class: "b-gross", type: "number", step: "any", value: g ?? "" })),
+      h("td", {}, h("input", { class: "b-rate", type: "number", step: "any", value: r ?? "" })), h("td", {}, h("button", { type: "button", class: "ghost", onclick: () => tr.remove() }, "Remove")));
+    buckets.append(tr);
+  }
+  [["Not due", 1000000, 0.5], ["1 to 30 days", 400000, 2], ["31 to 90 days", 200000, 8], ["Over 90 days", 100000, 30]].forEach(x => bucketRow(...x));
+  const eOut = h("div", {});
+  const eForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Expected credit loss (Ind AS 109)"),
+    h("div", { class: "tscroll", style: "max-height:none" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Bucket"), h("th", {}, "Gross amount"), h("th", {}, "Loss rate %"), h("th", {}, ""))), buckets)),
+    h("div", { class: "row" }, h("button", { type: "button", class: "ghost", onclick: () => bucketRow("", "", "") }, "Add bucket")),
+    h("div", { class: "grid", style: "margin-top:10px" }, field("Forward-looking adjustment %", "fli", { type: "number", step: "any", value: "0" }), field("Opening provision", "open", { type: "number", step: "any", value: "0" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), eOut);
+  eForm.addEventListener("submit", e => { e.preventDefault(); run(eForm.querySelector("button[type=submit]"), async () => {
+    const bs = [...buckets.querySelectorAll("tr")].map(tr => ({ bucket: tr.querySelector(".b-name").value || "Bucket", gross: Number(tr.querySelector(".b-gross").value), rate_pct: Number(tr.querySelector(".b-rate").value) }));
+    const res = await api("POST", "/ecl/calculate", { buckets: bs, fli_pct: Number(eForm.fli.value || 0), opening_provision: Number(eForm.open.value || 0) });
+    eOut.replaceChildren(stats([["Gross receivables", res.gross], ["Closing provision", res.closing_provision], ["Charge to profit and loss", res.pl_charge]]),
+      table([{ k: "bucket", l: "Bucket" }, { k: "gross", l: "Gross", t: "n" }, { k: "rate_pct", l: "Loss rate", t: "p" }, { k: "adjusted_rate_pct", l: "Adjusted rate", t: "p" }, { k: "ecl", l: "ECL", t: "n" }], res.rows)); }); });
+
+  const dOut = h("div", {});
+  const dForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Interest-free deposit (Ind AS 109)"),
+    h("div", { class: "grid" }, field("Deposit amount", "amount", { type: "number", step: "any", req: true }), field("Years", "years", { type: "number", min: 1, req: true }), field("Market rate % p.a.", "rate", { type: "number", step: "any", req: true })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), dOut);
+  dForm.addEventListener("submit", e => { e.preventDefault(); run(dForm.querySelector("button"), async () => {
+    const res = await api("POST", "/deposit/calculate", { amount: Number(dForm.amount.value), years: Number(dForm.years.value), market_rate_pct: Number(dForm.rate.value) });
+    dOut.replaceChildren(stats([["Fair value of deposit", res.fair_value], ["Prepaid rent on day 1", res.prepaid_rent], ["Annual rent expense", res.annual_rent_expense]]),
+      table([{ k: "year", l: "Year", t: "i" }, { k: "opening", l: "Deposit opening", t: "n" }, { k: "interest", l: "Interest income", t: "n" }, { k: "closing", l: "Deposit closing", t: "n" },
+        { k: "prepaid_opening", l: "Prepaid opening", t: "n" }, { k: "rent_expense", l: "Rent expense", t: "n" }, { k: "prepaid_closing", l: "Prepaid closing", t: "n" }], res.schedule)); }); });
+  root.append(lForm, eForm, dForm);
+};
+
+pages.investments = function (root) {
+  root.append(h("h2", {}, "Investments"), h("p", { class: "sub" }, "Holdings, market prices and fair value movement (FVTPL to profit and loss, FVOCI to OCI)."));
+  const list = h("div", {});
+  async function load() {
+    list.replaceChildren(skeleton());
+    try { list.replaceChildren(table([{ k: "id", l: "ID", t: "i" }, { k: "entity", l: "Entity" }, { k: "symbol", l: "Symbol" }, { k: "qty", l: "Quantity", t: "n" }, { k: "avg_cost", l: "Average cost", t: "n" }, { k: "category", l: "Category" }], await api("GET", "/holdings"))); }
+    catch (e) { list.replaceChildren(h("div", { class: "msg bad" }, e.message)); }
+  }
+  root.append(h("div", { class: "card" }, list));
+
+  const hForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Add a holding"),
+    h("div", { class: "grid" }, field("Entity", "entity", { value: "default" }), field("Symbol", "symbol", { req: true, ph: "RELIANCE" }), field("Quantity", "qty", { type: "number", step: "any", req: true }),
+      field("Average cost", "avg_cost", { type: "number", step: "any", req: true }), field("Category", "category", { options: [["FVTPL", "FVTPL"], ["FVOCI", "FVOCI"]], value: "FVTPL" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Save holding"), h("span", { class: "sub", style: "margin:0" }, "Needs a preparer or admin key.")));
+  hForm.addEventListener("submit", e => { e.preventDefault(); run(hForm.querySelector("button"), async () => {
+    const v = Object.fromEntries(new FormData(hForm));
+    const r = await api("POST", "/holdings", { entity: v.entity || "default", symbol: v.symbol, qty: Number(v.qty), avg_cost: Number(v.avg_cost), category: v.category });
+    toast("Holding saved (id " + r.id + ")", "ok"); hForm.reset(); load(); }); });
+
+  const bForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Upload a bhav copy (CSV)"),
+    h("div", { class: "grid" }, field("Price date", "price_date", { type: "date", value: todayISO(), req: true }), h("label", {}, "CSV file", h("input", { type: "file", name: "file", accept: ".csv,text/csv", required: true }))),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Upload prices"), h("span", { class: "sub", style: "margin:0" }, "Accepts NSE bhav files with SYMBOL/CLOSE or TckrSymb/ClsPric columns.")));
+  bForm.addEventListener("submit", e => { e.preventDefault(); run(bForm.querySelector("button"), async () => {
+    const f = bForm.file.files[0]; if (!f) throw new Error("Choose a CSV file first");
+    const fd = new FormData(); fd.append("file", f);
+    const r = await api("POST", "/prices/bhav" + q({ price_date: bForm.price_date.value }), undefined, fd);
+    toast(r.loaded + " prices loaded", "ok"); }); });
+
+  const vOut = h("div", {});
+  const vForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Valuation"),
+    h("div", { class: "grid" }, field("Valuation date", "date", { type: "date", value: fyEnd(), req: true }), field("Entity (optional)", "entity")),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Value portfolio")), vOut);
+  vForm.addEventListener("submit", e => { e.preventDefault(); run(vForm.querySelector("button"), async () => {
+    const res = await api("GET", "/valuation/" + vForm.date.value + q({ entity: vForm.entity.value }));
+    vOut.replaceChildren(...[
+      res.missing_prices && res.missing_prices.length ? h("div", { class: "msg warn" }, "No price found for: " + res.missing_prices.join(", ") + ". These holdings are not valued.") : null,
+      stats([["Total cost", res.total_cost], ["Market value", res.total_market_value], ["FVTPL movement to profit and loss", res.fvtpl_movement_pl], ["FVOCI movement to OCI", res.fvoci_movement_oci]]),
+      table([{ k: "symbol", l: "Symbol" }, { k: "category", l: "Category" }, { k: "qty", l: "Quantity", t: "n" }, { k: "avg_cost", l: "Average cost", t: "n" }, { k: "price", l: "Price", t: "n" },
+        { k: "cost", l: "Cost", t: "n" }, { k: "market_value", l: "Market value", t: "n" }, { k: "movement", l: "Movement", t: "n" }], res.rows)].filter(Boolean)); }); });
+  root.append(hForm, bForm, vForm);
+  load();
+};
+
+pages.audit = function (root) {
+  root.append(h("h2", {}, "Audit log"), h("p", { class: "sub" }, "Every change and calculation is recorded. Reading it needs the admin key."));
+  const out = h("div", {}), lim = h("input", { type: "number", value: "100", min: 1, max: 1000 });
+  async function load() {
+    out.replaceChildren(skeleton());
+    try { out.replaceChildren(table([{ k: "id", l: "ID", t: "i" }, { k: "ts", l: "Time" }, { k: "user", l: "User" }, { k: "action", l: "Action" }, { k: "detail", l: "Detail" }], await api("GET", "/audit" + q({ limit: lim.value }))));
+    } catch (e) { out.replaceChildren(h("div", { class: "msg " + (e.status === 403 ? "warn" : "bad") }, e.status === 403 ? "The audit log is available only with the admin key. Your current key does not have that role." : e.message)); }
+  }
+  root.append(h("div", { class: "card" }, h("div", { class: "row", style: "margin-top:0" }, h("label", { style: "width:140px" }, "Rows", lim), h("button", { class: "ghost", onclick: load }, "Refresh")), out));
+  load();
+};
+
+pages.settings = function (root) {
+  const c = cfg();
+  root.append(h("h2", {}, "Settings"), h("p", { class: "sub" }, "Saved in this browser only. Use the viewer key for reading and calculating, the preparer key only for people who enter data."));
+  const out = h("div", {});
+  const form = h("form", { class: "card" }, h("div", { class: "grid" },
+    field("API address", "base", { value: c.base }), field("API key", "key", { type: "password", value: c.key }), field("Prepared by", "user", { value: c.user, ph: "Your name" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Save and test"), h("button", { type: "button", class: "ghost", onclick: () => { store.del("indas_key"); form.key.value = ""; toast("Key removed from this browser", "ok"); checkHealth(); } }, "Remove saved key")), out);
+  form.addEventListener("submit", e => { e.preventDefault(); run(form.querySelector("button"), async () => {
+    store.set("indas_base", form.base.value.trim()); store.set("indas_key", form.key.value.trim()); store.set("indas_user", form.user.value.trim());
+    out.replaceChildren(skeleton());
+    const msgs = [];
+    try { await fetch(cfg().base + "/health").then(r => { if (!r.ok) throw 0; }); msgs.push(h("div", { class: "msg ok" }, "API reachable.")); }
+    catch (e) { out.replaceChildren(h("div", { class: "msg bad" }, "Cannot reach the API at " + cfg().base + ".")); checkHealth(); return; }
+    try { await api("GET", "/leases"); msgs.push(h("div", { class: "msg ok" }, "Key accepted.")); }
+    catch (e) { out.replaceChildren(...msgs, h("div", { class: "msg bad" }, e.message)); checkHealth(); return; }
+    try { await api("GET", "/audit?limit=1"); msgs.push(h("div", { class: "msg warn" }, "This key has admin rights. For everyday use in a browser, prefer the viewer or preparer key.")); }
+    catch (e) { msgs.push(h("div", { class: "msg ok" }, "This key does not have admin rights (viewer or preparer).")); }
+    out.replaceChildren(...msgs); checkHealth(); }); });
+  root.append(form);
+};
+
+/* ---------- shell ---------- */
+const NAV = [["leases", "Leases"], ["calculators", "Quick calculators"], ["investments", "Investments"], ["audit", "Audit log"], ["settings", "Settings"]];
+async function checkHealth() {
+  const b = $("#banner");
+  try { const r = await fetch(cfg().base + "/health"); if (!r.ok) throw 0; b.hidden = true; }
+  catch (e) { b.hidden = false; b.textContent = "Cannot reach the API at " + cfg().base + ". The free server sleeps when idle and takes about a minute to wake. Retry shortly."; }
+}
+function route() {
+  let name = (location.hash || "").replace("#", "");
+  if (!pages[name]) name = cfg().key ? "leases" : "settings";
+  $("#nav").replaceChildren(h("h1", {}, "Ind AS Workings"), ...NAV.map(([k, l]) => h("a", { href: "#" + k, class: k === name ? "on" : "" }, l)));
+  const main = $("#main"); main.replaceChildren();
+  pages[name](main);
+}
+window.addEventListener("hashchange", route);
+checkHealth(); route();
+</script>
+</body>
+</html>

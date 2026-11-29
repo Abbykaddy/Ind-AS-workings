@@ -3,6 +3,8 @@ import csv, io, os, secrets
 from datetime import date
 from typing import Optional
 from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import db, engine
@@ -98,6 +100,7 @@ def _lease_dict(row):
 
 def _serialise(results):
     for L in results:
+        L.pop("input", None)   # engine keeps the inputs for the roll-forward; the API does not echo them
         for r in L["rows"]: r["d"] = r["d"].isoformat()
     return results
 
@@ -229,3 +232,16 @@ def valuation(val_date: date, entity: Optional[str] = None, u: str = Depends(use
 def audit_log(limit: int = 100, u: str = Depends(admin)):
     with db.conn() as c:
         return [dict(r) for r in c.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+# ---- built-in web page (same address as the API, so no CORS set-up is needed)
+_STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse("/app/")
+
+
+if os.path.isdir(_STATIC):
+    app.mount("/app", StaticFiles(directory=_STATIC, html=True), name="app")

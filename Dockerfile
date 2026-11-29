@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements-api.txt .
 RUN pip install --no-cache-dir -r requirements-api.txt
 COPY engine.py db.py main.py ./
+COPY static ./static
 RUN useradd --create-home app && mkdir -p /data && chown app /data
 USER app
 ENV INDAS_DB=/data/indas.db PYTHONUNBUFFERED=1

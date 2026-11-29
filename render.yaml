@@ -19,7 +19,5 @@ services:
         generateValue: true
       - key: INDAS_CORS_ORIGINS   # your Lovable site address, for example https://my-app.lovable.app
         sync: false
-      - key: INDAS_SEED           # loads sample data on every start; remove for real data (see DEPLOY.md)
-        value: demo
       - key: TZ
         value: Asia/Kolkata

@@ -88,3 +88,7 @@ The Word file also has disclosure workings (lease movements and maturity analysi
 
 ## Future improvements (after the capstone)
 - **Monthly automation with n8n:** a scheduled workflow that calls the API (lease roll-forward and share valuation) and e-mails a summary to the finance head. It needs the API deployed on a host that keeps data. Not part of this submission.
+
+
+## Built-in web page
+Start the API and open `/app` (for example http://localhost:8000/app or your Render address plus `/app`). It lists and adds leases, shows schedules and the year-end roll-forward, runs the lease, ECL and deposit calculators, handles holdings, bhav uploads and valuation, and shows the audit log with an admin key. It only displays what the API calculates.

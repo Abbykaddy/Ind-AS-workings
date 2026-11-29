@@ -30,6 +30,7 @@ REF = re.compile(r"(?i)\bInd\s*AS\s*\d+[A-Z]?(?:\.\d+)?|\b(?:paragraphs?|paras?)
 def numbers_in(text):
     """All numbers in `text` as floats, ignoring standard references such as 'Ind AS 116' and 'paragraph 46(a)'."""
     t = REF.sub(" ", text)
+    t = re.sub(r"(?m)^\s*(?:\(?\d{1,2}[.)]|[-*\u2022])\s+", " ", t)  # list markers such as "1." or "(2)" are not figures
     out = []
     for m in NUM.finditer(t):
         raw = m.group(0).strip("()%")
@@ -97,7 +98,8 @@ def ollama_generate(prompt, model=DEFAULT_MODEL, host=DEFAULT_HOST, timeout=120,
 PROMPT = """You are helping a chartered accountant draft a financial statement note under Indian Accounting Standards.
 Write {style} using ONLY the figures listed below.
 Rules: do not calculate, round, total or compare figures; do not introduce any number that is not listed; do not invent facts;
-quote figures exactly as listed; formal tone; no headings; do not mention these rules.
+quote every figure exactly as listed, with all digits and the same commas and decimals (never write 'million', 'lakh' or abbreviations);
+write plain sentences, no bullet points or numbered lists; formal tone; no headings; do not mention these rules.
 
 FIGURES
 {facts}
@@ -117,5 +119,5 @@ def draft(sections, reporting_date=None, entity=None, style="one or two short pa
     ok, bad = number_guard(text, facts)
     if not ok or not text.strip():
         return dict(text=fallback, source="template", model=model,
-                    note="The model's draft contained numbers that are not in your figures, so it was discarded and the template used.", unsupported=bad)
+                    note="The model's draft contained numbers that are not in your figures (" + ", ".join(f"{n:,.2f}" for n in bad[:6]) + "), so it was discarded and the template used.", unsupported=bad)
     return dict(text=text + "\n\nDraft for review: not approved.", source="model", model=model, note="Every number in the draft matches your figures.", unsupported=[])

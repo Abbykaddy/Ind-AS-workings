@@ -69,7 +69,7 @@ def lease_engine(L):
                 st["sg"] = {"r": old["r"], "pay": (lambda k, o=old, q=q: o["pay"](k) * (1 - q)), "N": old["N"]}
                 st["dep"] = st["rcv"] / (old["N"] - st["kc"])
     if not stop: run(st["sg"]["N"] - st["kc"])
-    return {"name": L["name"], "rows": rows, "init": init, "mod": mod}
+    return {"name": L["name"], "rows": rows, "init": init, "mod": mod, "input": dict(L)}
 
 
 def _close_at(rows, d):
@@ -78,6 +78,23 @@ def _close_at(rows, d):
         if r["d"] <= d: c = r["cl"]
         else: break
     return c
+
+
+def _rows_known_at(res, ye):
+    """Schedule as it stood at date ye: events (modification, termination) that take effect after ye are left out."""
+    inp = res.get("input")
+    if not inp: return res["rows"]
+    n, d0 = int(inp["term"]), inp["start"]
+    mm, tmo = int(inp.get("mod_month") or 0), int(inp.get("term_month") or 0)
+    L2, changed = dict(inp), False
+    if 0 < mm < n and md(d0, mm) > ye:            # modification shows in the row dated md(d0, mm)
+        for k in ("mod_month", "new_pay", "ext", "new_ibr"): L2[k] = None
+        changed = True
+    if 0 < tmo < n and md(d0, tmo - 1) > ye:      # termination shows in the row dated md(d0, tmo - 1)
+        for k in ("term_month", "scope", "term_pay"): L2[k] = None
+        L2["term_type"] = "f"
+        changed = True
+    return lease_engine(L2)["rows"] if changed else res["rows"]
 
 
 def roll_forward(results, ye):
@@ -89,7 +106,9 @@ def roll_forward(results, ye):
         if not rows or rows[0]["d"] > ye: continue
         w = [r for r in rows if fs < r["d"] <= ye]
         s = lambda k: sum(r[k] for r in w)
-        o, cl, nc = _close_at(rows, fs), _close_at(rows, ye), _close_at(rows, y2)
+        # Current / non-current split uses the terms known at ye: a modification or termination that only takes
+        # effect after ye has not happened yet, so it must not move the liability due within the next 12 months.
+        o, cl, nc = _close_at(rows, fs), _close_at(rows, ye), _close_at(_rows_known_at(L, ye), y2)
         past = [r for r in rows if r["d"] <= ye]
         add = L["init"] if rows[0]["d"] > fs else 0.0
         out.append(dict(lease=L["name"], opening=o, additions=add, modification=s("adj"),

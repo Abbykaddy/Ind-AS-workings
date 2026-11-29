@@ -45,10 +45,14 @@ You can also open `https://YOUR-SERVICE.onrender.com/docs` in a browser to see t
 5. Run `python check_deployment.py` again. Add a lease through `/docs`, restart the service from Render, and confirm the lease is still there.
 Do not put real client data in a free shared database without your own risk review. Supabase may pause free projects after a period of inactivity; check their current free-plan terms and open the dashboard to wake a paused project.
 
-## Part 3: the Lovable front end
-1. Open `lovable/LOVABLE_PROMPT.md`, follow its short instructions and paste the prompt into a new Lovable project.
-2. When Lovable gives you a site address, put it in `INDAS_CORS_ORIGINS` on Render (no trailing slash) and wait for the restart.
-3. In the app's Settings page enter the API address and the **viewer** key first. Add a preparer key only for people who enter data.
+## Part 3: the web page (built in, no extra hosting)
+The API serves its own page. Open `https://<your-service>.onrender.com/app` (the bare address also redirects there).
+1. Open the page and go to **Settings**. The API address is already filled in. Enter the **viewer** key (or the **preparer** key for people who add data) and your name, then click **Save and test**. The page tells you whether the key was accepted and whether it has admin rights.
+2. Pages: Leases (list, schedule, add, delete, year-end roll-forward), Quick calculators (lease, ECL, deposit), Investments (holdings, bhav upload, valuation), Audit log (admin key only).
+3. The page and the API share one address, so `INDAS_CORS_ORIGINS` is not needed. It is only for a page hosted somewhere else (for example Lovable).
+4. The key is saved in that browser only. Use "Remove saved key" on a shared computer. Never use the admin key for everyday browsing.
+
+Optional alternative: `lovable/LOVABLE_PROMPT.md` builds a similar page in Lovable. That needs Lovable credits and `INDAS_CORS_ORIGINS` set to the Lovable address. It has not been run.
 
 ## Part 4: automatic tests on GitHub
 The file `.github/workflows/ci.yml` runs every test (including a real Postgres database and the Excel recalculation) on each push. Open the **Actions** tab of your repository to see a green tick or the failing step.
@@ -60,5 +64,5 @@ The file `.github/workflows/ci.yml` runs every test (including a real Postgres d
 Then open http://127.0.0.1:8000/docs. With no `INDAS_API_KEY` set, the API is open, which is fine on your own machine and not on the internet.
 
 ## Not tested yet
-The Supabase part was tested against a local Postgres 16 with the same SQL and driver, not against a Supabase project itself; the session-pooler advice matches Supabase's connection docs, but the free-plan pausing rules should be confirmed when you set it up. The Lovable prompt has not been run in Lovable.
+The Supabase part was tested against a local Postgres 16 with the same SQL and driver, not against a Supabase project itself; the session-pooler advice matches Supabase's connection docs, but the free-plan pausing rules should be confirmed when you set it up. The Lovable prompt has not been run in Lovable. The built-in page was driven in a real browser against a local copy of the API with viewer, preparer and admin keys, but not yet on the live Render address.
 The Dockerfile could not be built in the environment where it was written (no Docker engine). The same commands were run directly and pass: the API starts, refuses a missing or wrong key, and returns a balanced lease roll-forward and a valuation. If the Render build fails, copy the build log to me.
