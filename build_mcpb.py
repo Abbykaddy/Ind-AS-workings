@@ -8,19 +8,22 @@ TOOLS = [("lease_summary", "Ind AS 116 lease liability, ROU asset and year-end b
          ("ecl_provision", "Expected credit loss using a provision matrix"),
          ("deposit_fair_value", "Ind AS 109 refundable deposit fair value, prepaid rent and schedule"),
          ("weighted_average_cost", "Weighted average cost and realised gain per share from purchase and sale transactions"),
-         ("portfolio_valuation", "Year-end market valuation of shares from bhav copy text")]
+         ("portfolio_valuation", "Year-end market valuation of shares from bhav copy text"),
+         ("borrowing_at_eir", "Ind AS 109 amortised cost at the effective interest rate: borrowing with processing fee, debentures, redeemable preference shares"),
+         ("ccps_liability_equity_split", "Ind AS 32 split of CCPS into liability and equity with the liability schedule and conversion entry"),
+         ("below_market_loan_given", "Ind AS 109 loan given below market rate: fair value, day-1 difference by borrower type, interest income schedule")]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--author", default="Your name")
-    ap.add_argument("--version", default="1.1.0")
+    ap.add_argument("--version", default="1.2.0")
     a = ap.parse_args()
     if a.author == "Your name":
         print('Warning: pass --author "Your Name" before you submit.')
     manifest = {
         "manifest_version": "0.4", "name": "ind-as-workings", "display_name": "Ind AS Workings", "version": a.version,
-        "description": "Exact Ind AS 116 lease, Ind AS 109 deposit, ECL and share valuation calculations that Claude can call as tools.",
+        "description": "Exact Ind AS 116 lease, Ind AS 109 deposit, ECL, financial instrument (EIR, CCPS, below-market loans) and share valuation calculations that Claude can call as tools.",
         "long_description": "Ask Claude in plain language, for example: what is the lease liability for a 36 month lease at 100,000 a month with 9% IBR? "
                             "The numbers come from tested Python code and Claude only explains them. All calculations run on your computer and no data is sent anywhere by this extension.",
         "author": {"name": a.author},

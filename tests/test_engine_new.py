@@ -40,5 +40,5 @@ def test_exemptions():
 
 def test_streamlit_transaction_mode_runs():
     at = AppTest.from_file(os.path.join(os.path.dirname(__file__), "..", "streamlit_app.py"), default_timeout=60).run()
-    at.radio[0].set_value("Derive from purchase and sale transactions").run()
+    next(r for r in at.radio if r.label == "Holdings").set_value("Derive from purchase and sale transactions").run()
     assert not at.exception, at.exception

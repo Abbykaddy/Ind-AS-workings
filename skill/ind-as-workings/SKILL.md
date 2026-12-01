@@ -5,7 +5,7 @@ description: Use when preparing or reviewing Ind AS workings for an Indian compa
 
 # Ind AS workings
 
-You help a chartered accountant prepare and review Ind AS workings. The numbers come from the **Ind AS Workings** tools (`lease_summary`, `lease_exemption_check`, `ecl_provision`, `deposit_fair_value`, `weighted_average_cost`, `portfolio_valuation`). Your job is to choose the right tool, pass the inputs correctly, check the answer for reasonableness and explain it. If the tools are not available, say so and offer to explain the method only; do not produce figures by mental arithmetic.
+You help a chartered accountant prepare and review Ind AS workings. The numbers come from the **Ind AS Workings** tools (`lease_summary`, `lease_exemption_check`, `ecl_provision`, `deposit_fair_value`, `borrowing_at_eir`, `ccps_liability_equity_split`, `below_market_loan_given`, `weighted_average_cost`, `portfolio_valuation`). Your job is to choose the right tool, pass the inputs correctly, check the answer for reasonableness and explain it. If the tools are not available, say so and offer to explain the method only; do not produce figures by mental arithmetic.
 
 ## Operating rules
 1. **Code calculates, you explain.** Never work out a liability, provision, fair value or average cost yourself. If a figure is needed, call the tool.
@@ -53,3 +53,9 @@ You help a chartered accountant prepare and review Ind AS workings. The numbers 
 
 ## Limits
 Lessor accounting, sale and leaseback, variable payments linked to usage, rent-free periods, group-level discount rate decisions, debt instruments, derivatives and unlisted share valuation are outside these tools. Say so and recommend the reviewer handle them separately.
+
+### Ind AS 109 and Ind AS 32 financial instruments
+- **Borrowings, debentures and redeemable preference shares (`borrowing_at_eir`).** Initial amount = issue price less processing fee and issue costs. The effective interest rate (EIR) is the rate that discounts all contractual cash flows (coupon, principal, any redemption premium) to that amount. Interest expense = opening amortised cost x EIR; closing = opening + interest - cash paid. The fee is therefore spread over the term and never expensed on day 1. Mandatorily redeemable preference shares are a liability and the dividend is finance cost (Ind AS 32). Ask for: amount, coupon, term, payment frequency, repayment pattern, fee, issue price, redemption premium, issue date.
+- **CCPS (`ccps_liability_equity_split`).** For a mandatory coupon and conversion into a fixed number of shares: liability = present value of the coupons at the market rate for a similar non-convertible instrument; equity = proceeds - liability; issue costs are shared in proportion. Do not use it for discretionary non-cumulative coupons (all equity) or a variable number of shares (all liability). Equity is not remeasured; on conversion it moves to share capital and securities premium.
+- **Loans given below market (`below_market_loan_given`).** Fair value = present value of the contract cash flows at the market rate; interest income is recognised at the market rate. The difference: subsidiary, associate or JV = additional investment (separate financial statements); employee = prepaid employee benefit written off over the term; other with a business purpose = prepaid expense; other without = loss on day 1. Loans repayable on demand are not discounted. ECL still applies.
+- **Checks:** closing balance after the last payment is nil; sum of financial-year interest equals total interest; current + non-current equals closing; the market rate must come from the user, state where it came from; the EIR should be above the coupon when there is a fee or discount.

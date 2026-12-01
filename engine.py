@@ -1,4 +1,5 @@
 """Pure calculation engine for Ind AS workings. No database or web code here."""
+import calendar
 from datetime import date
 
 
@@ -261,3 +262,249 @@ def parse_bhav(text):
         except ValueError: continue
         prices.setdefault(r[si].strip().upper(), p)
     return prices
+
+
+# ------------------------------------------------------------------------------------------
+# Financial instruments: Ind AS 109 (amortised cost, loans below market rate) and Ind AS 32 (CCPS)
+# Conventions: rates are nominal % p.a.; the rate per payment period is rate x months-in-period / 12.
+# Cash flows fall at the end of each period. Financial years run 1 April to 31 March.
+# ------------------------------------------------------------------------------------------
+def _addm(d, k):
+    """Date k months after d, keeping the day of month where possible (31 Jan + 1 month = 28/29 Feb)."""
+    i = d.year * 12 + d.month - 1 + k
+    y, m = i // 12, i % 12 + 1
+    return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def _periods(term_months, freq_months):
+    if freq_months not in (1, 3, 6, 12): raise ValueError("Payment frequency must be 1, 3, 6 or 12 months")
+    if term_months < freq_months or term_months % freq_months:
+        raise ValueError("The term must be a whole number of payment periods (for example 36 months with yearly payments)")
+    n = term_months // freq_months
+    if n > 600: raise ValueError("Too many payment periods (maximum 600)")
+    return n
+
+
+def _flows(face, coupon_pct, n, freq_months, repayment, premium_pct=0.0):
+    """Contractual cash flows. repayment: bullet, equal_principal (equal instalments of principal) or emi (equal total instalments)."""
+    if repayment not in ("bullet", "equal_principal", "emi"): raise ValueError("Repayment must be bullet, equal_principal or emi")
+    rc = coupon_pct / 100 * freq_months / 12
+    inst = (face / n if rc == 0 else face * rc / (1 - (1 + rc) ** -n)) if repayment == "emi" else None
+    out, bal = [], face
+    for k in range(1, n + 1):
+        coupon = bal * rc
+        if k == n: prin = bal                                   # clears any rounding drift on the last period
+        elif repayment == "bullet": prin = 0.0
+        elif repayment == "equal_principal": prin = face / n
+        else: prin = inst - coupon
+        prem = prin * premium_pct / 100
+        out.append(dict(k=k, face_open=bal, coupon=coupon, principal=prin, premium=prem, cash=coupon + prin + prem))
+        bal -= prin
+    return out
+
+
+def _solve_rate(initial, cash):
+    """Rate per period r with sum(cash_k / (1+r)^k) = initial (the effective interest rate). Bisection: exact to machine precision."""
+    if initial <= 0: raise ValueError("The net amount recognised must be positive")
+    pv = lambda r: sum(c / (1 + r) ** k for k, c in enumerate(cash, 1))
+    lo, hi = -0.5, 10.0
+    if pv(lo) < initial or pv(hi) > initial: raise ValueError("No effective interest rate fits these inputs. Check the amounts and the term")
+    for _ in range(300):
+        mid = (lo + hi) / 2
+        if pv(mid) > initial: lo = mid
+        else: hi = mid
+    return (lo + hi) / 2
+
+
+def _z(x):
+    """Turns floating-point dust such as -1e-10 into 0.0 so a closed balance shows as nil."""
+    return 0.0 if abs(x) < 1e-6 else x
+
+
+def _schedule(initial, flows, r, start, freq_months):
+    rows, bal = [], initial
+    for f in flows:
+        i = bal * r
+        close = bal + i - f["cash"]
+        rows.append(dict(period=f["k"], date=_addm(start, f["k"] * freq_months), face_open=f["face_open"], opening=bal, interest=i,
+                         cash_interest=f["coupon"], amortisation=i - f["coupon"], principal=f["principal"], premium=f["premium"],
+                         cash_total=f["cash"], closing=_z(close)))
+        bal = close
+    return rows
+
+
+def _fy_end(d):
+    return date(d.year + 1 if d.month >= 4 else d.year, 3, 31)
+
+
+def _fy_table(rows, r, initial, start, benefit=None):
+    """Financial-year summary: opening, addition, interest at the effective rate, cash paid or received, closing, and the
+    current / non-current split. The closing balance is the present value of the remaining cash flows at the effective rate
+    (accrued for the part-period), and the interest is built up separately from the schedule, so the Check column tests both."""
+    n = len(rows); dates = [start] + [x["date"] for x in rows]
+
+    def pos(d):                                   # position in periods since the start, fractional inside a period by days
+        if d <= start: return 0.0
+        if d >= dates[-1]: return float(n)
+        for j in range(1, n + 1):
+            if d <= dates[j]: return j - 1 + (d - dates[j - 1]).days / (dates[j] - dates[j - 1]).days
+
+    def carrying(d):
+        x = pos(d)
+        return sum(f["cash_total"] / (1 + r) ** (f["period"] - x) for f in rows if f["date"] > d)
+
+    def accrued(d):                               # cumulative interest to date d
+        x = pos(d); j = int(x + 1e-12); frac = x - j
+        tot = sum(rows[i]["interest"] for i in range(j))
+        return tot + (rows[j]["opening"] * ((1 + r) ** frac - 1) if j < n and frac > 1e-12 else 0.0)
+
+    def overlap(j, a, b):                         # share of period j (1-based) that falls in (a, b]
+        s, e = dates[j - 1], dates[j]
+        lo, hi = max(s, a), min(e, b)
+        return max((hi - lo).days, 0) / (e - s).days
+
+    out, ye = [], _fy_end(start)
+    while True:
+        prev = date(ye.year - 1, 3, 31)
+        opening = carrying(prev) if prev >= start else 0.0
+        addition = initial if prev < start <= ye else 0.0
+        interest = accrued(min(ye, dates[-1])) - accrued(max(prev, start))
+        paid = sum(f["cash_total"] for f in rows if prev < f["date"] <= ye)
+        closing = carrying(ye)
+        ye12 = date(ye.year + 1, 3, 31)
+        x = pos(ye)
+        non_current = sum(f["cash_total"] / (1 + r) ** (f["period"] - x) for f in rows if f["date"] > ye12)
+        row = dict(fy="FY %d-%s" % (ye.year - 1, str(ye.year)[2:]), year_end=ye, opening=opening, addition=addition, interest=interest,
+                   cash=paid, closing=_z(closing), current=_z(closing - non_current), non_current=_z(non_current),
+                   check=_z(opening + addition + interest - paid - closing))
+        if benefit:                               # straight-line amount per period spread over the days each period spends in this year
+            row["benefit_amortisation"] = sum(benefit / n * overlap(j, prev, ye) for j in range(1, n + 1))
+        out.append(row)
+        if ye >= dates[-1]: break
+        ye = date(ye.year + 1, 3, 31)
+    if benefit:
+        done = 0.0
+        for row in out:
+            done += row["benefit_amortisation"]; row["benefit_closing"] = benefit - done
+    return out
+
+
+def _jl(account, dr=0.0, cr=0.0):
+    return dict(account=account, dr=dr, cr=cr)
+
+
+def _rates(r, freq_months):
+    ppy = 12 / freq_months
+    return dict(eir_period_pct=r * 100, eir_nominal_pct=r * ppy * 100, eir_effective_pct=((1 + r) ** ppy - 1) * 100)
+
+
+_BORROW_LABELS = {"borrowing": ("Borrowing at amortised cost", "Finance cost: interest on borrowing", "Borrowing"),
+                  "debenture": ("Redeemable debentures at amortised cost", "Finance cost: interest on debentures", "Debentures"),
+                  "preference_shares": ("Redeemable preference shares (financial liability)", "Finance cost: dividend on preference shares", "Preference shares")}
+
+
+def borrowing_eir(principal, coupon_pct, term_months, start, freq_months=12, repayment="bullet", fee=0.0, fee_pct=0.0,
+                  issue_price_pct=100.0, redemption_premium_pct=0.0, kind="borrowing"):
+    """Ind AS 109 amortised cost at the effective interest rate (EIR).
+    Covers a term loan with a processing fee, redeemable debentures and redeemable preference shares (Ind AS 32: a liability when
+    redemption is mandatory, so the dividend is finance cost). Net amount recognised = issue price - fee (transaction costs)."""
+    if kind not in _BORROW_LABELS: raise ValueError("Kind must be borrowing, debenture or preference_shares")
+    if principal <= 0: raise ValueError("The amount must be positive")
+    if min(coupon_pct, fee, fee_pct, redemption_premium_pct) < 0: raise ValueError("Coupon, fee and premium cannot be negative")
+    if issue_price_pct <= 0: raise ValueError("Issue price must be positive")
+    n = _periods(term_months, freq_months)
+    flows = _flows(principal, coupon_pct, n, freq_months, repayment, redemption_premium_pct)
+    proceeds, fees = principal * issue_price_pct / 100, fee + principal * fee_pct / 100
+    initial = proceeds - fees
+    r = _solve_rate(initial, [f["cash"] for f in flows])
+    rows = _schedule(initial, flows, r, start, freq_months)
+    lia, cost, name = _BORROW_LABELS[kind]
+    notes = ["Each period: Dr %s / Cr %s for the interest at the effective rate; Dr %s / Cr Bank for the cash paid." % (cost, lia, lia),
+             "The processing fee and other transaction costs are deducted from the liability on day 1 and spread through the effective rate. They are not expensed upfront."]
+    if kind == "preference_shares": notes.append("Dividend on redeemable preference shares is finance cost, not an appropriation of profit (Ind AS 32). Shares with discretionary dividend or no mandatory redemption need separate analysis.")
+    return dict(kind=kind, name=name, face_value=principal, proceeds=proceeds, transaction_cost=fees, initial_carrying=initial,
+                coupon_pct=coupon_pct, redemption_premium_pct=redemption_premium_pct, **_rates(r, freq_months), period_rate=r,
+                coupon_rate_period=coupon_pct / 100 * freq_months / 12,
+                total_interest=sum(x["interest"] for x in rows), total_cash=sum(x["cash_total"] for x in rows),
+                rows=rows, fy=_fy_table(rows, r, initial, start), check=rows[-1]["closing"],
+                journal=[_jl("Bank (net proceeds after fee)", dr=initial), _jl(lia, cr=initial)], notes=notes)
+
+
+def ccps_split(proceeds, coupon_pct, term_months, market_rate_pct, start, face_value=None, freq_months=12, transaction_cost=0.0,
+               shares=None, face_per_share=None):
+    """Ind AS 32 compound instrument: compulsorily convertible preference shares with a mandatory coupon.
+    Liability = present value of the coupons at the market rate for a similar non-convertible instrument. Equity = the rest.
+    Transaction costs are shared between the two parts in proportion to their amounts. Conversion is into a fixed number of
+    shares, so nothing but the coupons is payable in cash. The liability is then carried at amortised cost."""
+    if proceeds <= 0: raise ValueError("Issue proceeds must be positive")
+    if min(coupon_pct, market_rate_pct, transaction_cost) < 0: raise ValueError("Rates and costs cannot be negative")
+    n = _periods(term_months, freq_months)
+    face = face_value if face_value else proceeds
+    rc, rm = coupon_pct / 100 * freq_months / 12, market_rate_pct / 100 * freq_months / 12
+    coupons = [face * rc] * n
+    liab = sum(c / (1 + rm) ** k for k, c in enumerate(coupons, 1))
+    if liab >= proceeds:
+        raise ValueError("The present value of the coupons at the market rate (%.2f) is not below the issue proceeds, so there is no equity component. "
+                         "Check the coupon, the market rate and the term, or treat the whole instrument as a liability." % liab)
+    eq = proceeds - liab
+    cost_l = transaction_cost * liab / proceeds
+    liab_net, eq_net = liab - cost_l, eq - (transaction_cost - cost_l)
+    flows = [dict(k=k, face_open=face, coupon=c, principal=0.0, premium=0.0, cash=c) for k, c in enumerate(coupons, 1)]
+    r = _solve_rate(liab_net, coupons)
+    rows = _schedule(liab_net, flows, r, start, freq_months)
+    warnings, share_capital, premium = [], None, None
+    if shares and face_per_share:
+        share_capital = shares * face_per_share; premium = eq_net - share_capital
+        if premium < 0: warnings.append("The face value of the shares is more than the equity component, so the securities premium would be negative. Check the number of shares and the face value.")
+    conv = [_jl("CCPS: equity component", dr=eq_net)]
+    if share_capital is None: conv.append(_jl("Share capital and securities premium", cr=eq_net))
+    else: conv += [_jl("Share capital", cr=share_capital), _jl("Securities premium", cr=premium)]
+    return dict(kind="ccps", name="CCPS", proceeds=proceeds, face_value=face, market_rate_pct=market_rate_pct, coupon_pct=coupon_pct,
+                transaction_cost=transaction_cost, liability_before_cost=liab, equity_before_cost=eq, liability_component=liab_net,
+                equity_component=eq_net, initial_carrying=liab_net, **_rates(r, freq_months), period_rate=r, coupon_rate_period=rc,
+                total_interest=sum(x["interest"] for x in rows), total_cash=sum(x["cash_total"] for x in rows),
+                share_capital=share_capital, securities_premium=premium, rows=rows, fy=_fy_table(rows, r, liab_net, start),
+                check=rows[-1]["closing"], warnings=warnings,
+                journal=[_jl("Bank (net of costs)", dr=proceeds - transaction_cost), _jl("CCPS: liability component", cr=liab_net),
+                         _jl("CCPS: equity component (other equity)", cr=eq_net)],
+                conversion_journal=conv,
+                notes=["Each period: Dr Finance cost / Cr CCPS liability for the interest at the effective rate; Dr CCPS liability / Cr Bank for the coupon paid.",
+                       "The equity component is not remeasured. On conversion the liability is nil (all coupons paid) and the equity component moves to share capital and securities premium.",
+                       "This working applies when the coupon is mandatory and conversion is into a fixed number of shares. If the coupon is discretionary and non-cumulative, the whole instrument is equity. If the number of shares varies, it is a liability."])
+
+
+_BORROWER = {"subsidiary": "Investment in subsidiary (deemed equity contribution)", "employee": "Prepaid employee benefit",
+             "other_prepaid": "Prepaid expense (business benefit)", "other_expense": "Loss on loan at below-market rate (profit and loss)"}
+
+
+def concessional_loan(amount, contract_rate_pct, market_rate_pct, term_months, start, freq_months=12, repayment="bullet", borrower="subsidiary"):
+    """Ind AS 109 loan given at a rate below market. Initial recognition at fair value = present value of the contractual cash flows
+    at the market rate. The difference is treated by who the borrower is. Interest income is then recognised at the market rate."""
+    if borrower not in _BORROWER: raise ValueError("Borrower must be one of: " + ", ".join(_BORROWER))
+    if amount <= 0: raise ValueError("The loan amount must be positive")
+    if min(contract_rate_pct, market_rate_pct) < 0: raise ValueError("Rates cannot be negative")
+    n = _periods(term_months, freq_months)
+    flows = _flows(amount, contract_rate_pct, n, freq_months, repayment)
+    rm = market_rate_pct / 100 * freq_months / 12
+    fv = sum(f["cash"] / (1 + rm) ** f["k"] for f in flows)
+    diff = amount - fv
+    if diff <= 1e-9: raise ValueError("The contract rate is not below the market rate, so there is no concession to account for")
+    rows = _schedule(fv, flows, rm, start, freq_months)
+    amortised = borrower in ("employee", "other_prepaid")
+    if amortised:
+        left = diff
+        for x in rows:
+            left -= diff / n; x["benefit_amortisation"], x["benefit_closing"] = diff / n, left
+    fy = _fy_table(rows, rm, fv, start, benefit=diff if amortised else None)
+    first = [_jl("Loan at fair value", dr=fv), _jl(_BORROWER[borrower], dr=diff), _jl("Bank", cr=amount)]
+    notes = ["Each period: Dr Loan / Cr Interest income for the interest at the market rate; Dr Bank / Cr Loan for the interest and principal received.",
+             "The loan is also subject to the Ind AS 109 impairment model. Compute the ECL separately."]
+    if borrower == "subsidiary": notes.append("The difference is an additional investment in the subsidiary in the separate financial statements. In consolidated statements the loan and the investment are eliminated. The same applies to an associate or a joint venture.")
+    if amortised: notes.append("The difference is a prepaid benefit written off in equal amounts over the term. Whether it is employee benefit expense or another prepaid depends on the purpose of the loan.")
+    if borrower == "other_expense": notes.append("The difference is expensed on day 1. If the loan was given for a business purpose, such as to a supplier or customer, consider the prepaid treatment.")
+    notes.append("Loans repayable on demand are not discounted: fair value cannot be less than the amount payable on demand (Ind AS 113).")
+    return dict(kind="loan_given", name="Loan given", amount=amount, contract_rate_pct=contract_rate_pct, market_rate_pct=market_rate_pct,
+                borrower=borrower, fair_value=fv, difference=diff, difference_treatment=_BORROWER[borrower], initial_carrying=fv,
+                **_rates(rm, freq_months), period_rate=rm, coupon_rate_period=contract_rate_pct / 100 * freq_months / 12,
+                total_interest=sum(x["interest"] for x in rows), total_cash=sum(x["cash_total"] for x in rows),
+                rows=rows, fy=fy, check=rows[-1]["closing"], journal=first, notes=notes)

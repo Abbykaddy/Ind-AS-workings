@@ -60,6 +60,7 @@ footer{border-top:1px solid var(--line);padding:12px 24px;color:var(--mute);font
 .skel{height:14px;margin:10px 0;border-radius:4px;background:linear-gradient(90deg,#eee,#f7f7f7,#eee);background-size:200% 100%;animation:sh 1.2s infinite}
 @keyframes sh{to{background-position:-200% 0}}
 @media(max-width:760px){.layout{flex-direction:column}nav{width:auto;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px}nav h1{display:none}nav a{white-space:nowrap}main{padding:14px}}
+ul.notes{color:var(--mute);font-size:13px;padding-left:18px}ul.notes li{margin:4px 0}
 </style>
 </head>
 <body>
@@ -311,6 +312,109 @@ pages.calculators = function (root) {
   root.append(lForm, eForm, dForm);
 };
 
+/* ---------- financial instruments ---------- */
+const FREQ = [["12", "Yearly"], ["6", "Half-yearly"], ["3", "Quarterly"], ["1", "Monthly"]];
+const REPAY = [["bullet", "Bullet: all principal at the end"], ["equal_principal", "Equal principal instalments"], ["emi", "Equal total instalments (EMI)"]];
+const numOrNull = v => (v === "" || v == null ? null : Number(v));
+function jTable(lines) {
+  return table([{ k: "account", l: "Account" }, { k: "dr", l: "Debit", t: "n" }, { k: "cr", l: "Credit", t: "n" }],
+    lines.map(j => ({ account: j.account, dr: j.dr ? j.dr : null, cr: j.cr ? j.cr : null })));
+}
+function instrumentView(res, headline) {
+  const cols = [{ k: "period", l: "No.", t: "i" }, { k: "date", l: "Date" }, { k: "opening", l: "Opening balance", t: "n" }, { k: "interest", l: "Interest at effective rate", t: "n" },
+    { k: "cash_interest", l: "Interest per contract", t: "n" }, { k: "amortisation", l: "EIR interest less contract interest", t: "n" }, { k: "principal", l: "Principal", t: "n" },
+    { k: "premium", l: "Premium", t: "n" }, { k: "closing", l: "Closing balance", t: "n" }];
+  if (res.rows.length && res.rows[0].benefit_amortisation !== undefined) cols.push({ k: "benefit_amortisation", l: "Prepaid written off", t: "n" }, { k: "benefit_closing", l: "Prepaid balance", t: "n" });
+  const fyCols = [{ k: "fy", l: "Year" }, { k: "opening", l: "Opening", t: "n" }, { k: "addition", l: "Recognised", t: "n" }, { k: "interest", l: "Interest at effective rate", t: "n" },
+    { k: "cash", l: "Cash paid or received", t: "n" }, { k: "closing", l: "Closing", t: "n" }, { k: "current", l: "Current", t: "n" }, { k: "non_current", l: "Non-current", t: "n" },
+    { k: "check", l: "Check (should be 0)", t: "n" }];
+  if (res.fy.length && res.fy[0].benefit_amortisation !== undefined) fyCols.splice(5, 0, { k: "benefit_amortisation", l: "Prepaid written off", t: "n" });
+  return h("div", {},
+    (res.warnings || []).map(w => h("div", { class: "msg warn" }, w)),
+    headline,
+    h("h3", {}, "Entry on day 1"), jTable(res.journal),
+    res.conversion_journal ? [h("h3", {}, "Entry on conversion"), jTable(res.conversion_journal)] : null,
+    h("h3", {}, "Schedule"), table(cols, res.rows),
+    h("h3", {}, "Financial year summary (1 April to 31 March)"), table(fyCols, res.fy),
+    h("ul", { class: "notes" }, res.notes.map(n => h("li", {}, n))));
+}
+function rateStats(res) {
+  return [["Effective interest rate (p.a.)", res.eir_nominal_pct, "p"], ["Effective annual rate", res.eir_effective_pct, "p"]];
+}
+
+pages.instruments = function (root) {
+  root.append(h("h2", {}, "Financial instruments"),
+    h("p", { class: "sub" }, "Ind AS 109 and Ind AS 32 workings. Nothing is saved: copy the tables you need, or use the Streamlit app for Excel files."));
+
+  const bOut = h("div", {});
+  const bForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Borrowings, debentures and redeemable preference shares (amortised cost at EIR)"),
+    h("p", { class: "sub" }, "The processing fee is deducted from the liability and spread through the effective interest rate. Payment dates fall on the same day of the month as the date of issue."),
+    h("div", { class: "grid" },
+      field("Instrument", "kind", { options: [["borrowing", "Borrowing (term loan)"], ["debenture", "Redeemable debentures"], ["preference_shares", "Redeemable preference shares"]], value: "borrowing" }),
+      field("Amount (face value)", "principal", { type: "number", step: "any", req: true }),
+      field("Coupon, interest or dividend % p.a.", "coupon_pct", { type: "number", step: "any", req: true, value: "0" }),
+      field("Term (months)", "term_months", { type: "number", min: 1, req: true }),
+      field("Date of issue or drawdown", "start", { type: "date", req: true }),
+      field("Interest paid", "freq_months", { options: FREQ, value: "12" }),
+      field("Repayment of principal", "repayment", { options: REPAY, value: "bullet" }),
+      field("Processing fee and issue costs (amount)", "fee", { type: "number", step: "any", value: "0" }),
+      field("Processing fee % of amount", "fee_pct", { type: "number", step: "any", value: "0" }),
+      field("Issue price % of face value", "issue_price_pct", { type: "number", step: "any", value: "100" }),
+      field("Redemption premium %", "redemption_premium_pct", { type: "number", step: "any", value: "0" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), bOut);
+  bForm.addEventListener("submit", e => { e.preventDefault(); run(bForm.querySelector("button"), async () => {
+    const v = Object.fromEntries(new FormData(bForm));
+    const res = await api("POST", "/instruments/borrowing", { kind: v.kind, principal: Number(v.principal), coupon_pct: Number(v.coupon_pct), term_months: Number(v.term_months),
+      start: v.start, freq_months: Number(v.freq_months), repayment: v.repayment, fee: Number(v.fee || 0), fee_pct: Number(v.fee_pct || 0),
+      issue_price_pct: Number(v.issue_price_pct || 100), redemption_premium_pct: Number(v.redemption_premium_pct || 0) });
+    bOut.replaceChildren(instrumentView(res, stats([["Net amount recognised", res.initial_carrying], ["Fee and issue costs", res.transaction_cost], ...rateStats(res), ["Total interest over the term", res.total_interest]]))); }); });
+
+  const cOut = h("div", {});
+  const cForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "CCPS: liability and equity split (Ind AS 32)"),
+    h("p", { class: "sub" }, "For compulsorily convertible preference shares with a mandatory coupon, converting into a fixed number of shares. The market rate is the rate for a similar instrument without the conversion feature."),
+    h("div", { class: "grid" },
+      field("Issue proceeds (including premium)", "proceeds", { type: "number", step: "any", req: true }),
+      field("Face value the coupon is paid on (blank = proceeds)", "face_value", { type: "number", step: "any" }),
+      field("Coupon % p.a.", "coupon_pct", { type: "number", step: "any", req: true }),
+      field("Market rate % p.a. for similar debt", "market_rate_pct", { type: "number", step: "any", req: true }),
+      field("Term to conversion (months)", "term_months", { type: "number", min: 1, req: true }),
+      field("Date of issue", "start", { type: "date", req: true }),
+      field("Coupon paid", "freq_months", { options: FREQ, value: "12" }),
+      field("Issue costs (amount)", "transaction_cost", { type: "number", step: "any", value: "0" }),
+      field("Number of shares on conversion (optional)", "shares", { type: "number", step: "any" }),
+      field("Face value per share (optional)", "face_per_share", { type: "number", step: "any" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), cOut);
+  cForm.addEventListener("submit", e => { e.preventDefault(); run(cForm.querySelector("button"), async () => {
+    const v = Object.fromEntries(new FormData(cForm));
+    const res = await api("POST", "/instruments/ccps", { proceeds: Number(v.proceeds), face_value: numOrNull(v.face_value), coupon_pct: Number(v.coupon_pct),
+      market_rate_pct: Number(v.market_rate_pct), term_months: Number(v.term_months), start: v.start, freq_months: Number(v.freq_months),
+      transaction_cost: Number(v.transaction_cost || 0), shares: numOrNull(v.shares), face_per_share: numOrNull(v.face_per_share) });
+    cOut.replaceChildren(instrumentView(res, stats([["Liability component", res.liability_component], ["Equity component", res.equity_component], ...rateStats(res),
+      ["Total interest over the term", res.total_interest]]))); }); });
+
+  const lOut = h("div", {});
+  const lForm = h("form", { class: "card" }, h("h3", { style: "margin-top:0" }, "Loan given at a below-market rate (Ind AS 109)"),
+    h("p", { class: "sub" }, "Fair value is the present value of the contract cash flows at the market rate. The difference is treated according to the borrower. Payment dates fall on the same day of the month as the date of the loan."),
+    h("div", { class: "grid" },
+      field("Loan amount", "amount", { type: "number", step: "any", req: true }),
+      field("Interest rate in the agreement % p.a.", "contract_rate_pct", { type: "number", step: "any", value: "0" }),
+      field("Market rate % p.a.", "market_rate_pct", { type: "number", step: "any", req: true }),
+      field("Term (months)", "term_months", { type: "number", min: 1, req: true }),
+      field("Date of loan", "start", { type: "date", req: true }),
+      field("Interest received", "freq_months", { options: FREQ, value: "12" }),
+      field("Repayment of principal", "repayment", { options: REPAY, value: "bullet" }),
+      field("Borrower", "borrower", { options: [["subsidiary", "Subsidiary, associate or JV: deemed investment"], ["employee", "Employee: prepaid benefit, written off over the term"],
+        ["other_prepaid", "Other, business purpose: prepaid, written off over the term"], ["other_expense", "Other, no business purpose: expense on day 1"]], value: "subsidiary" })),
+    h("div", { class: "row" }, h("button", { type: "submit" }, "Calculate")), lOut);
+  lForm.addEventListener("submit", e => { e.preventDefault(); run(lForm.querySelector("button"), async () => {
+    const v = Object.fromEntries(new FormData(lForm));
+    const res = await api("POST", "/instruments/loan-given", { amount: Number(v.amount), contract_rate_pct: Number(v.contract_rate_pct || 0), market_rate_pct: Number(v.market_rate_pct),
+      term_months: Number(v.term_months), start: v.start, freq_months: Number(v.freq_months), repayment: v.repayment, borrower: v.borrower });
+    lOut.replaceChildren(instrumentView(res, h("div", {}, stats([["Fair value on day 1", res.fair_value], ["Difference", res.difference], ["Interest income at market rate (p.a.)", res.eir_nominal_pct, "p"],
+      ["Total interest income", res.total_interest]]), h("p", { class: "sub" }, "Difference treated as: " + res.difference_treatment)))); }); });
+  root.append(bForm, cForm, lForm);
+};
+
 pages.investments = function (root) {
   root.append(h("h2", {}, "Investments"), h("p", { class: "sub" }, "Holdings, market prices and fair value movement (FVTPL to profit and loss, FVOCI to OCI)."));
   const list = h("div", {});
@@ -388,7 +492,7 @@ pages.settings = function (root) {
 };
 
 /* ---------- shell ---------- */
-const NAV = [["leases", "Leases"], ["calculators", "Quick calculators"], ["investments", "Investments"], ["audit", "Audit log"], ["settings", "Settings"]];
+const NAV = [["leases", "Leases"], ["calculators", "Quick calculators"], ["instruments", "Financial instruments"], ["investments", "Investments"], ["audit", "Audit log"], ["settings", "Settings"]];
 async function checkHealth() {
   const b = $("#banner");
   try { const r = await fetch(cfg().base + "/health"); if (!r.ok) throw 0; b.hidden = true; }

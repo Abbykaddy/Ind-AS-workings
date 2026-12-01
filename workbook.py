@@ -105,6 +105,79 @@ def deposit_workbook(amount, years, rate_pct, prepared_by=""):
     return _bytes(wb)
 
 
+# ------------------------------------------------- financial instruments
+def instrument_workbook(res, title, inputs, prepared_by=""):
+    """Excel working for borrowings / debentures / preference shares, CCPS and loans given below market rate.
+    The effective rate and the principal repayments come from the engine (blue). Interest, closing balances,
+    totals and checks are formulas, including a present-value check that the rate reproduces the opening amount."""
+    wb = Workbook(); ws = wb.active; ws.title = "Working"
+    ws["A1"], ws["A1"].font = title, BOLD
+    r = 3
+    for k, v in inputs:
+        ws.cell(r, 1, k); c = ws.cell(r, 2, v); c.font = BLUE
+        if isinstance(v, date): c.number_format = DATE
+        elif isinstance(v, float): c.number_format = NUM
+        r += 1
+    r += 1
+    kv = [("Amount recognised on day 1", res["initial_carrying"], NUM), ("Effective interest rate per period (%)", res["period_rate"] * 100, "0.000000"),
+          ("Contract interest rate per period (%)", res["coupon_rate_period"] * 100, "0.000000"), ("Redemption premium (%)", res.get("redemption_premium_pct", 0.0), PCT)]
+    top = r
+    for i, (k, v, f) in enumerate(kv):
+        ws.cell(top + i, 1, k); _put(ws, f"B{top+i}", v, f, True)
+    INIT, EIR, CR, PREM = f"$B${top}", f"$B${top+1}/100", f"$B${top+2}/100", f"$B${top+3}/100"
+    ppy = round(res["eir_nominal_pct"] / res["eir_period_pct"]) if res["eir_period_pct"] else 1
+    ws.cell(top + 4, 1, "Annualised effective rate, nominal (%)"); _put(ws, f"B{top+4}", f"=B{top+1}*{ppy}", PCT)
+    amort = res["rows"] and "benefit_amortisation" in res["rows"][0]
+    labels = ["No.", "Date", "Face value outstanding", "Opening balance", "Interest at effective rate", "Interest per contract", "Principal", "Premium", "Total cash", "Closing balance"]
+    if amort: labels += ["Prepaid written off", "Prepaid balance"]
+    h0 = top + 6; _head(ws, h0, labels)
+    n = len(res["rows"]); first = h0 + 1; last = h0 + n
+    for i, x in enumerate(res["rows"]):
+        q = first + i
+        _put(ws, f"A{q}", x["period"], "0"); _put(ws, f"B{q}", x["date"], DATE, True)
+        _put(ws, f"C{q}", x["face_open"] if i == 0 else f"=C{q-1}-G{q-1}", NUM, i == 0)
+        _put(ws, f"D{q}", f"={INIT}" if i == 0 else f"=J{q-1}", NUM)
+        _put(ws, f"E{q}", f"=D{q}*{EIR}", NUM); _put(ws, f"F{q}", f"=C{q}*{CR}", NUM)
+        _put(ws, f"G{q}", x["principal"], NUM, True); _put(ws, f"H{q}", f"=G{q}*{PREM}", NUM)
+        _put(ws, f"I{q}", f"=F{q}+G{q}+H{q}", NUM); _put(ws, f"J{q}", f"=D{q}+E{q}-I{q}", NUM)
+        if amort:
+            _put(ws, f"K{q}", x["benefit_amortisation"], NUM, True); _put(ws, f"L{q}", f"=L{q-1}-K{q}" if i else f"={res['difference']!r}-K{q}", NUM)
+    t = last + 1
+    ws.cell(t, 1, "Total").font = BOLD
+    for col in "EFGHI": _put(ws, f"{col}{t}", f"=SUM({col}{first}:{col}{last})", NUM, bold=True)
+    ws.cell(t + 2, 1, "Check: closing balance after the last period is nil"); _put(ws, f"B{t+2}", f"=ROUND(J{last},2)", NUM)
+    ws.cell(t + 3, 1, "Check: present value of the cash flows at the effective rate equals the amount recognised")
+    _put(ws, f"B{t+3}", f"=ROUND(NPV({EIR},I{first}:I{last})-{INIT},2)", NUM)
+    _widths(ws); ws.freeze_panes = ws.cell(first, 3).coordinate
+    ws.column_dimensions["A"].width = 44
+    fy = wb.create_sheet("Financial years")
+    ws2 = fy; ws2["A1"], ws2["A1"].font = "Financial year summary (1 April to 31 March)", BOLD
+    cols = ["Year", "Opening", "Recognised", "Interest at effective rate", "Cash paid or received", "Closing", "Current", "Non-current", "Check (should be 0)"]
+    if "benefit_amortisation" in res["fy"][0]: cols.insert(5, "Prepaid written off")
+    _head(ws2, 3, cols)
+    for i, x in enumerate(res["fy"]):
+        q = 4 + i
+        vals = [x["fy"], x["opening"], x["addition"], x["interest"], x["cash"]] + ([x["benefit_amortisation"]] if "benefit_amortisation" in x else []) + [x["closing"], x["current"], x["non_current"]]
+        for j, v in enumerate(vals, 1): _put(ws2, f"{L_(j)}{q}", v, None if j == 1 else NUM, j > 1)
+        cc = len(vals) + 1; cl = L_(cols.index("Closing") + 1)
+        _put(ws2, f"{L_(cc)}{q}", f"=ROUND(B{q}+C{q}+D{q}-E{q}-{cl}{q},2)", NUM)
+    ws2.cell(4 + len(res["fy"]) + 1, 1, "Closing is the present value of the remaining cash flows at the effective rate. Current is the part due within 12 months of the year end.")
+    _widths(ws2)
+    jn = wb.create_sheet("Journal entries")
+    jn["A1"], jn["A1"].font = "Entry on day 1", BOLD
+    _head(jn, 2, ["Account", "Debit", "Credit"])
+    q = 3
+    for j in res["journal"]:
+        jn.cell(q, 1, j["account"]); _put(jn, f"B{q}", j["dr"] or None, NUM, True); _put(jn, f"C{q}", j["cr"] or None, NUM, True); q += 1
+    if res.get("conversion_journal"):
+        q += 1; jn.cell(q, 1, "Entry on conversion").font = BOLD; q += 1
+        for j in res["conversion_journal"]:
+            jn.cell(q, 1, j["account"]); _put(jn, f"B{q}", j["dr"] or None, NUM, True); _put(jn, f"C{q}", j["cr"] or None, NUM, True); q += 1
+    _widths(jn, 18, 60)
+    _audit(wb, prepared_by, res["notes"] + ["Effective rate: the rate per period at which the present value of all cash flows equals the amount recognised. It is solved by the engine and shown as an input; the Check line proves it."])
+    return _bytes(wb)
+
+
 # ----------------------------------------------------------------- leases
 def _is_plain(L, res):
     rows = res["rows"]

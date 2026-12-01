@@ -50,3 +50,9 @@ def test_page_is_self_contained_and_safe():
 
 def test_dockerfile_ships_the_page():
     assert "COPY static ./static" in open(os.path.join(ROOT, "Dockerfile")).read()
+
+
+def test_page_has_financial_instruments_screen():
+    html = open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "index.html"), encoding="utf-8").read()
+    for needle in ('"Financial instruments"', "/instruments/borrowing", "/instruments/ccps", "/instruments/loan-given"):
+        assert needle in html

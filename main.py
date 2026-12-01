@@ -1,15 +1,15 @@
 """Ind AS workings API.  Run:  uvicorn main:app --reload   then open /docs"""
 import csv, io, os, secrets
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import db, engine
 
-app = FastAPI(title="Ind AS Workings API", version="1.1")
+app = FastAPI(title="Ind AS Workings API", version="1.2")
 API_KEY = os.getenv("INDAS_API_KEY")  # admin key; leave unset for local use only
 # Optional lower-privilege keys: viewer = read and calculate, preparer = also add data, admin = also delete and read the audit log
 KEYS = {k: r for k, r in ((API_KEY, "admin"), (os.getenv("INDAS_PREPARER_KEY"), "preparer"), (os.getenv("INDAS_VIEWER_KEY"), "viewer")) if k}
@@ -82,6 +82,48 @@ class DepositIn(BaseModel):
     amount: float
     years: int
     market_rate_pct: float
+
+
+Repay = Literal["bullet", "equal_principal", "emi"]
+Freq = Literal[1, 3, 6, 12]
+
+
+class BorrowingIn(BaseModel):
+    kind: Literal["borrowing", "debenture", "preference_shares"] = "borrowing"
+    principal: float = Field(gt=0)
+    coupon_pct: float = Field(ge=0, le=100)
+    term_months: int = Field(ge=1, le=600)
+    start: date
+    freq_months: Freq = 12
+    repayment: Repay = "bullet"
+    fee: float = Field(0, ge=0)
+    fee_pct: float = Field(0, ge=0, le=100)
+    issue_price_pct: float = Field(100, gt=0, le=200)
+    redemption_premium_pct: float = Field(0, ge=0, le=500)
+
+
+class CcpsIn(BaseModel):
+    proceeds: float = Field(gt=0)
+    coupon_pct: float = Field(ge=0, le=100)
+    term_months: int = Field(ge=1, le=600)
+    market_rate_pct: float = Field(ge=0, le=100)
+    start: date
+    face_value: Optional[float] = Field(None, gt=0)
+    freq_months: Freq = 12
+    transaction_cost: float = Field(0, ge=0)
+    shares: Optional[float] = Field(None, gt=0)
+    face_per_share: Optional[float] = Field(None, gt=0)
+
+
+class LoanGivenIn(BaseModel):
+    amount: float = Field(gt=0)
+    contract_rate_pct: float = Field(0, ge=0, le=100)
+    market_rate_pct: float = Field(ge=0, le=100)
+    term_months: int = Field(ge=1, le=600)
+    start: date
+    freq_months: Freq = 12
+    repayment: Repay = "bullet"
+    borrower: Literal["subsidiary", "employee", "other_prepaid", "other_expense"] = "subsidiary"
 
 
 class HoldingIn(BaseModel):
@@ -172,6 +214,34 @@ def ecl_calc(b: EclIn, u: str = Depends(user)):
 def deposit_calc(d: DepositIn, u: str = Depends(user)):
     res = engine.deposit(d.amount, d.years, d.market_rate_pct)
     db.audit(u, "deposit", d.model_dump())
+    return res
+
+
+# ---- financial instruments (amortised cost at EIR, CCPS split, loans below market rate)
+@app.post("/instruments/borrowing")
+def borrowing_calc(b: BorrowingIn, u: str = Depends(user)):
+    """Borrowings, redeemable debentures and redeemable preference shares at amortised cost (effective interest rate)."""
+    try: res = engine.borrowing_eir(**b.model_dump())
+    except ValueError as e: raise HTTPException(422, str(e))
+    db.audit(u, "borrowing_eir", {"kind": b.kind, "principal": b.principal, "eir_nominal_pct": round(res["eir_nominal_pct"], 4)})
+    return res
+
+
+@app.post("/instruments/ccps")
+def ccps_calc(b: CcpsIn, u: str = Depends(user)):
+    """CCPS split into a liability and an equity component (Ind AS 32)."""
+    try: res = engine.ccps_split(**b.model_dump())
+    except ValueError as e: raise HTTPException(422, str(e))
+    db.audit(u, "ccps_split", {"proceeds": b.proceeds, "liability": round(res["liability_component"], 2), "equity": round(res["equity_component"], 2)})
+    return res
+
+
+@app.post("/instruments/loan-given")
+def loan_given_calc(b: LoanGivenIn, u: str = Depends(user)):
+    """Loan given at a below-market rate: fair value, day-1 difference and the interest income schedule (Ind AS 109)."""
+    try: res = engine.concessional_loan(**b.model_dump())
+    except ValueError as e: raise HTTPException(422, str(e))
+    db.audit(u, "loan_given", {"amount": b.amount, "borrower": b.borrower, "difference": round(res["difference"], 2)})
     return res
 
 

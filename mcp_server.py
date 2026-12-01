@@ -30,6 +30,45 @@ def deposit_fair_value(amount: float, years: int, market_rate_pct: float) -> dic
     return engine.deposit(amount, years, market_rate_pct)
 
 
+def _slim(r):
+    """Key figures first, then the schedule rows with dates as text and amounts rounded to paise."""
+    out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items() if k not in ("rows", "fy", "journal", "conversion_journal", "period_rate", "coupon_rate_period")}
+    fix = lambda rows: [{k: (v.isoformat() if isinstance(v, date) else round(v, 2) if isinstance(v, float) else v) for k, v in x.items()} for x in rows]
+    out["journal_day1"] = [{k: (round(v, 2) if isinstance(v, float) else v) for k, v in j.items()} for j in r["journal"]]
+    if "conversion_journal" in r: out["journal_on_conversion"] = [{k: (round(v, 2) if isinstance(v, float) else v) for k, v in j.items()} for j in r["conversion_journal"]]
+    out["financial_year_summary"], out["schedule"] = fix(r["fy"]), fix(r["rows"])
+    return out
+
+
+@mcp.tool()
+def borrowing_at_eir(principal: float, coupon_pct: float, term_months: int, start_date: str, payment_frequency_months: int = 12,
+                     repayment: str = "bullet", processing_fee: float = 0, processing_fee_pct: float = 0, issue_price_pct: float = 100,
+                     redemption_premium_pct: float = 0, kind: str = "borrowing") -> dict:
+    """Ind AS 109 amortised cost at the effective interest rate for a borrowing with a processing fee, redeemable debentures or redeemable
+    preference shares. kind: borrowing, debenture or preference_shares. repayment: bullet, equal_principal or emi. Frequency 1, 3, 6 or 12 months."""
+    return _slim(engine.borrowing_eir(principal, coupon_pct, term_months, date.fromisoformat(start_date), payment_frequency_months, repayment,
+                                      processing_fee, processing_fee_pct, issue_price_pct, redemption_premium_pct, kind))
+
+
+@mcp.tool()
+def ccps_liability_equity_split(proceeds: float, coupon_pct: float, term_months: int, market_rate_pct: float, start_date: str,
+                                face_value: float | None = None, payment_frequency_months: int = 12, transaction_cost: float = 0,
+                                number_of_shares: float | None = None, face_value_per_share: float | None = None) -> dict:
+    """Ind AS 32 split of compulsorily convertible preference shares with a mandatory coupon into a liability (present value of coupons at the
+    market rate for a similar non-convertible instrument) and an equity component, with the liability schedule and the conversion entry."""
+    return _slim(engine.ccps_split(proceeds, coupon_pct, term_months, market_rate_pct, date.fromisoformat(start_date), face_value,
+                                   payment_frequency_months, transaction_cost, number_of_shares, face_value_per_share))
+
+
+@mcp.tool()
+def below_market_loan_given(amount: float, contract_rate_pct: float, market_rate_pct: float, term_months: int, start_date: str,
+                            payment_frequency_months: int = 12, repayment: str = "bullet", borrower: str = "subsidiary") -> dict:
+    """Ind AS 109 loan given below the market rate: fair value, day-1 difference and interest income at the market rate.
+    borrower: subsidiary (deemed investment), employee (prepaid benefit), other_prepaid (prepaid expense) or other_expense (loss on day 1)."""
+    return _slim(engine.concessional_loan(amount, contract_rate_pct, market_rate_pct, term_months, date.fromisoformat(start_date),
+                                          payment_frequency_months, repayment, borrower))
+
+
 @mcp.tool()
 def weighted_average_cost(transactions: list[dict]) -> dict:
     """Moving weighted average cost per symbol. Each transaction: {"symbol", "date" (YYYY-MM-DD), "side": "BUY" or "SELL", "qty", "price"}.

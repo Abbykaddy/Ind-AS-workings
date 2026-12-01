@@ -44,6 +44,9 @@ Optional: set `INDAS_API_KEY` to require an `X-API-Key` header. Send `X-User: yo
 | POST /leases/calculate | Calculate without saving |
 | POST /ecl/calculate | Provision matrix |
 | POST /deposit/calculate | Ind AS 109 deposit |
+| POST /instruments/borrowing | Borrowing with processing fee, redeemable debentures or preference shares at amortised cost (EIR) |
+| POST /instruments/ccps | CCPS split into liability and equity (Ind AS 32) |
+| POST /instruments/loan-given | Loan given below market rate (Ind AS 109) |
 | POST /holdings, POST /prices/bhav, GET /valuation/{date} | Share valuation (last available price on or before the date) |
 | GET /audit | Audit trail of every calculation and change |
 
@@ -76,8 +79,20 @@ The Word file also has disclosure workings (lease movements and maturity analysi
 ## Reminders
 `apps_script/` has the Google Sheet reminders. See `apps_script/README.md`.
 
+## Save and load inputs (Streamlit)
+The sidebar has **Save all inputs (ZIP)** and **Load saved inputs (ZIP or CSV files)**. The ZIP holds `settings.csv` (key,value for the sidebar, deposit and financial instrument inputs and the holdings mode) plus `leases.csv`, `ecl.csv`, `holdings.csv`, `transactions.csv` and `classification.csv` for the tables that have rows. Files are UTF-8 with a BOM so Excel opens them. On load, the file type is detected from its columns, headers are case-insensitive, numbers may contain commas, dates may be ISO or day-first, and errors name the file. Price files and ledger text boxes are not saved. Covered by tests in `tests/test_instruments.py`.
+
 ## Excel check against the engine
 `tests/test_workbook.py` opens each generated workbook in LibreOffice, recalculates every formula and compares the results with the engine. Do the same by hand against your own Excel working before relying on the numbers.
+
+## Financial instruments (Ind AS 109 and Ind AS 32)
+Three workings in `engine.py`, shown on the web page under Financial instruments, in the Streamlit tab of the same name (with an Excel download that has live formulas) and as MCP tools.
+- **Borrowing, debentures, redeemable preference shares:** net amount recognised = issue price less processing fee and issue costs. The effective interest rate is the rate at which the present value of all cash flows equals that amount. Bullet, equal principal or EMI repayment, yearly to monthly payments, optional redemption premium and issue discount. Preference shares with mandatory redemption are a liability and the dividend is finance cost.
+- **CCPS:** liability = present value of the mandatory coupons at the market rate for a similar non-convertible instrument. Equity = proceeds less liability. Issue costs are shared in proportion. Entry on conversion included.
+- **Loans given below market rate:** fair value = present value of the contract cash flows at the market rate. The day-1 difference goes to investment in subsidiary, prepaid employee benefit, prepaid expense or profit and loss, depending on the borrower.
+- Each working gives the day-1 entry, a period schedule, and a financial-year summary (1 April to 31 March) with the current and non-current split. The year-end balance accrues interest for the part-period by days. A Check column proves that two independent methods agree.
+- Rates are nominal % p.a. and the rate per period is the rate times months in the period divided by 12. Payment dates fall on the same day of the month as the start date.
+- Not covered: ECL on the loan (use the ECL working), modifications or early repayment, floating rates, foreign currency, the holder's side of debentures and preference shares, tax effects, and CCPS with discretionary coupons or a variable number of shares.
 
 ## Known limits
 - Opening fair value assumes no purchases or sales of that holding during the year. If there were, adjust the opening figure or review the movement manually.
